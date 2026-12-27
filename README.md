@@ -108,7 +108,7 @@ Install Google Chrome yourself; this package never downloads Chromium. In a loca
 
 `headless: "auto"` launches headed when `DISPLAY` or `WAYLAND_DISPLAY` is set, otherwise headless. Set `true` for CI or `false` for a visible browser. `executablePath` wins executable discovery; `browserUrl` attaches without probing; otherwise standard PATH/OS locations are checked. `channel` is passed only without an explicit executable or attach URL.
 
-With `isolated: false`, chrome-devtools-mcp manages a persistent profile under `$HOME/.cache/chrome-devtools-mcp/chrome-profile` (non-stable channels use a suffix). Logins survive restart/stop/reset. `isolated: true` uses a temporary profile removed with the owned browser; use it for tests or disposable tasks. Pi's obscura `profile` setting does not manage Chrome profiles.
+With `isolated: false`, chrome-devtools-mcp manages a persistent profile under `$HOME/.cache/chrome-devtools-mcp/chrome-profile` (non-stable channels use a suffix). For Ubuntu snap Chromium, pi-browser places this profile under `$HOME/snap/chromium/common/.cache/chrome-devtools-mcp/chrome-profile` instead: the snap cannot create its lock in the host cache. This is separate from the snap's ordinary browser profile. Explicit profile arguments take precedence. Logins survive restart/stop/reset. `isolated: true` uses a temporary profile removed with the owned browser; use it for tests or disposable tasks. Pi's obscura `profile` setting does not manage Chrome profiles.
 
 To attach to an existing **trusted** Chrome instance, start it yourself (modern Chrome requires a non-default user-data directory for remote debugging):
 

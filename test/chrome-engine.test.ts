@@ -261,6 +261,35 @@ describe('Chrome availability and launch policy', () => {
     expect(args).not.toContain('--channel');
   });
 
+  it('gives a detected Ubuntu snap wrapper a persistent MCP profile inside snap confinement', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'snap-browser-'));
+    const binary = join(home, 'chromium-browser'), record = join(home, 'args.json');
+    await writeFile(binary, '#!/bin/sh\nexec /snap/bin/chromium "$@"\n', { mode: 0o755 });
+    const engine = new ChromeEngine({ config: config(), cwd: home, serverBin: fake, pathDirs: [home],
+      env: { HOME: home, CHROME_FAKE_RECORD_ARGS: record } });
+    cleanup.push(async () => { await engine.stop(); await rm(home, { recursive: true, force: true }); });
+    await engine.navigate('https://example.com/', {});
+    const args: string[] = JSON.parse(await readFile(record, 'utf8'));
+    expect(args).toContain('--userDataDir');
+    expect(args[args.indexOf('--userDataDir') + 1]).toBe(join(home, 'snap/chromium/common/.cache/chrome-devtools-mcp/chrome-profile'));
+    expect(args).not.toContain('--isolated');
+    await writeFile(binary, '#!/bin/sh\nexec /opt/chromium "$@"\n');
+    expect(buildChromeArgs(config(), { HOME: home }, binary)).not.toContain('--userDataDir');
+  });
+  it('only supplies the snap profile for an otherwise default persistent launch', () => {
+    const executablePath = '/snap/bin/chromium', env = { HOME: '/home/test' };
+    const args = buildChromeArgs(config({ executablePath }), env);
+    expect(args).toContain('--userDataDir');
+    expect(args[args.indexOf('--userDataDir') + 1]).toBe(join(env.HOME, 'snap/chromium/common/.cache/chrome-devtools-mcp/chrome-profile'));
+    expect(buildChromeArgs(config({ isolated: true }), env, executablePath)).not.toContain('--userDataDir');
+    expect(buildChromeArgs(config({ browserUrl: 'http://localhost:9222' }), env, executablePath)).not.toContain('--userDataDir');
+    for (const extra of [['--userDataDir', '/custom'], ['--user-data-dir=/custom'], ['--isolated'], ['--chrome-arg=--user-data-dir=/custom']]) {
+      expect(buildChromeArgs(config({ args: extra }), env, executablePath)).toEqual([
+        '--headless', '--executablePath', executablePath, '--no-usage-statistics', '--no-performance-crux', ...extra,
+      ]);
+    }
+  });
+
   it('uses real flags, auto headless display rule and minimal env',()=> {
     expect(buildChromeArgs(config({isolated:true,viewport:'900x700',executablePath:'/chrome',args:['--chrome-arg=--disable-gpu']}),{})).toEqual(['--headless','--isolated','--executablePath','/chrome','--viewport','900x700','--no-usage-statistics','--no-performance-crux','--chrome-arg=--disable-gpu']);
     expect(buildChromeArgs(config(),{DISPLAY:':0'})).not.toContain('--headless');

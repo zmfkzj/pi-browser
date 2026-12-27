@@ -1,7 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserConfig } from "../config.js";
 import { UnsupportedOperationError, type BrowserEngine, type Cookie, type EmulateOptions, type EngineCapabilities, type PageElement, type PageSummary, type PerfOptions, type TabAction, type Target } from "../engine.js";
@@ -45,11 +46,28 @@ export function buildChromeEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const keys = ["PATH", "HOME", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "LANG", "TMPDIR", "TMP", "TEMP"];
   return Object.fromEntries(Object.entries(env).filter(([k, v]) => v !== undefined && (keys.includes(k) || /^(CHROME_|PUPPETEER_)/.test(k))));
 }
+function isSnapChromium(path: string): boolean {
+  if (path === "/snap/bin/chromium") return true;
+  // Ubuntu also ships a small transitional chromium-browser script. Don't mistake native builds for it.
+  if (basename(path) !== "chromium-browser") return false;
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size > 16384) return false;
+    const script = readFileSync(path, "utf8");
+    return script.startsWith("#!") && /^\s*exec\s+\/snap\/bin\/chromium(?:\s|$)/m.test(script);
+  } catch { return false; }
+}
 export function buildChromeArgs(config: BrowserConfig, env: NodeJS.ProcessEnv = process.env, detectedExecutablePath?: string): string[] {
   const c = config.chrome, args: string[] = [];
   const executablePath = c.executablePath ?? (!c.browserUrl ? detectedExecutablePath : undefined);
   if (c.headless === true || (c.headless === "auto" && !env.DISPLAY && !env.WAYLAND_DISPLAY)) args.push("--headless");
   if (c.isolated) args.push("--isolated");
+  // Snap cannot create the singleton lock under the host's ~/.cache. Puppeteer reports this as
+  // an already-running browser. Keep MCP's persistent profile separate from the user's Chromium.
+  else if (executablePath && !c.browserUrl && isSnapChromium(executablePath) &&
+    !c.args.some(arg => /^(?:--chrome-?arg=)?--(?:userDataDir|user-data-dir|isolated)(?:=|$)/i.test(arg))) {
+    args.push("--userDataDir", join(env.HOME || homedir(), "snap/chromium/common/.cache/chrome-devtools-mcp/chrome-profile"));
+  }
   if (executablePath) args.push("--executablePath", executablePath);
   if (c.browserUrl) args.push("--browserUrl", c.browserUrl);
   if (!executablePath && !c.browserUrl) args.push("--channel", c.channel);
